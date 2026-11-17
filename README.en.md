@@ -16,10 +16,10 @@ See the [full inputs and answers](examples/csv-import/README.md) for the four CS
 
 | Proposed system | What the review found |
 |---|---|
-| A small import adds support for more formats and a queue. Retrying an old job can overwrite a later correction. | Decide which update takes precedence and keep data writes consistent with the completion record. Use measurements to decide whether background processing is needed. |
-| The system checks an authorized directory, but opening the file can reach someone else’s directory. | Use the signed-in tenant to determine which file to open, and handle pending jobs that still carry the old paths. |
-| Twenty jobs arrive per second while two finish, with a maximum wait of 30 seconds. | Limit intake to available processing capacity. Acknowledge acceptance only when the system can reliably take responsibility for the job. |
-| The requirements allow resubmissions to overwrite data and require 1–500 rows per CSV file. | The overwrite policy is acceptable. Delivery remains unconfirmed because the evidence does not show rejection of files with 0 or 501 rows. |
+| A small import adds support for more formats and a queue. Retrying an old job can overwrite a later correction. | Define which write takes precedence. Even with a single transaction per import, verify that replaying an old job after a correction preserves the corrected value. |
+| The system checks an authorized directory, but opening the file can reach someone else’s directory. | Use the trusted tenant identity to determine which file to open. Apply the same restriction to jobs already in the queue. |
+| Twenty jobs arrive per second while two finish, with a maximum wait of 30 seconds. | Acknowledge only jobs the service can reliably accept, and poll the original job ID. Verify rejection at capacity, the wait limit, and end-to-end response time. |
+| The requirements allow resubmissions to overwrite data and require 1–500 rows per CSV file. | Accept the defined overwrite policy. Verify the row limits and whether two concurrent imports near the 2 MiB file limit meet the performance requirements. |
 
 ## Get started
 
