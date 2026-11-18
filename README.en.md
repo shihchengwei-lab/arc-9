@@ -8,7 +8,7 @@ arc-9 (Architecture Review Core 9) is a read-only architecture review skill for 
 
 Can an old CSV import overwrite a correction when it retries? Can an accepted job start within the promised time? arc-9 traces data, permissions, and the order of operations to find where a design can fail. It also checks which scenarios the available evidence actually covers.
 
-Provide a question and the materials to review. The review runs in a separate, read-only Codex CLI session. The initial review and follow-ups use the same snapshot of the materials. The answer gives a verdict, its basis, and any changes or checks needed. [See the review rules](skills/arc9/references/review.md)
+Each review sends one question and a fixed set of materials to a separate, read-only Codex CLI session. A follow-up starts its own review using the same version of the materials. The answer gives a verdict, its basis, and any changes or checks needed. [See the review rules](skills/arc9/references/review.md)
 
 ## Architecture review examples: CSV imports, tenant isolation, and overload
 
