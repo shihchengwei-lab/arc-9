@@ -7,7 +7,7 @@ import os
 import stat
 import zipfile
 from pathlib import Path
-from uuid import uuid4
+
 
 
 SKILL_NAME = "arc9"
@@ -83,17 +83,6 @@ def existing_outputs(output, skills_output, archive_output):
     return files, directories
 
 
-def replace_output_file(path, content):
-    temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
-    stream = temporary.open("xb")
-    try:
-        with stream:
-            stream.write(content)
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 def package(root, output, check=False):
     root, output = Path(root), Path(output).absolute()
     approved = (root / f"drafts/{SKILL_NAME}.md").read_text(encoding="utf-8").strip()
@@ -136,6 +125,18 @@ def package(root, output, check=False):
         for directory in (skills_output / relative).parents
         if skills_output in directory.parents
     }
+    if not check:
+        # The caller controls the parent. Reserving a new directory is the only write entry.
+        for directory in reversed(output.parents):
+            output_directory_exists(directory)
+        validate_output_name(output)
+        output.mkdir(mode=0o700)
+        for path, content in expected.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("xb") as stream:
+                stream.write(content)
+        return
+
     existing_files, existing_directories = existing_outputs(output, skills_output, archive_output)
     expected_file_names = {path.parts for path in expected}
     expected_directory_names = {path.parts for path in expected_directories}
@@ -143,30 +144,24 @@ def package(root, output, check=False):
     obsolete_directories = [
         path for path in existing_directories if path.parts not in expected_directory_names
     ]
-    if check:
-        differences = [str(path) for path, content in expected.items()
-                       if not path.is_file() or path.read_bytes() != content]
-        differences += [str(path) for path in sorted(obsolete_files + obsolete_directories)]
-        if differences:
-            raise ValueError("Package differs from approved sources: " + ", ".join(differences))
-    else:
-        for path in sorted(obsolete_files):
-            path.unlink()
-        for path in sorted(obsolete_directories, key=lambda path: len(path.parts), reverse=True):
-            path.rmdir()
-        for path, content in expected.items():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            replace_output_file(path, content)
+    differences = [str(path) for path, content in expected.items()
+                   if not path.is_file() or path.read_bytes() != content]
+    differences += [str(path) for path in sorted(obsolete_files + obsolete_directories)]
+    if differences:
+        raise ValueError("Package differs from approved sources: " + ", ".join(differences))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Verify without writing")
+    parser.add_argument("--output", type=Path, help="New build directory, or package to check")
     args = parser.parse_args()
+    if not args.check and args.output is None:
+        parser.error("building requires --output with a new directory under your control")
     root = Path(__file__).resolve().parents[1]
     try:
-        package(root, root / "dist", check=args.check)
-    except ValueError as error:
+        package(root, args.output if args.output is not None else root / "dist", check=args.check)
+    except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print("1 standalone skill: " + ("verified" if args.check else "packaged"))
 

@@ -1,33 +1,21 @@
 """Run an independent arc9 review in a read-only Codex session."""
 
 import argparse
+import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
-from uuid import UUID, uuid4
+from uuid import UUID
 
 
 CONTRACT = Path(__file__).resolve().parents[1] / "references/review.md"
 WAIT_SECONDS = 240
 ROLE = "你就是本次的獨立審查者。請直接審查並回傳結論，禁止從本會話另行啟動或委派 Codex 會話。"
-
-
-def review_directory(session):
-    path = Path(tempfile.gettempdir()).resolve() / f"arc9-review-{UUID(session).hex}"
-    if path.resolve() != path:
-        raise ValueError("Review directory is linked to another location")
-    return path
-
-
-def close_review(directory):
-    (directory / "session.json").unlink(missing_ok=True)
-    (directory / "review.md").unlink(missing_ok=True)
-    directory.rmdir()
 
 
 def run_turn(directory, prompt, deadline, thread_id=None):
@@ -90,70 +78,131 @@ def run_turn(directory, prompt, deadline, thread_id=None):
     return reported_thread, answers[-1]
 
 
-def start_review(data):
+def send(response):
+    print(json.dumps(response), flush=True)
+
+
+def snapshot_path(root, name):
+    parts = name.split("/")
+    if any(
+        not part or part in (".", "..") or part.casefold() == ".git"
+        or part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
+        or any(char in '<>:"\\\\|?*' or ord(char) < 32 for char in part)
+        for part in parts
+    ):
+        raise ValueError(f"Unsupported snapshot path: {name}")
+    return root.joinpath(*parts)
+
+
+def write_snapshot_file(root, name, content):
+    target = snapshot_path(root, name)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("xb") as stream:
+        stream.write(content)
+
+
+def git_bytes(cwd, *arguments):
+    env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
+    result = subprocess.run(
+        ["git", "--no-replace-objects", "-C", str(cwd), *arguments],
+        capture_output=True, env=env,
+    )
+    if result.returncode:
+        raise ValueError(result.stderr.decode("utf-8", errors="replace").strip()
+                         or "Could not read Git snapshot")
+    return result.stdout
+
+
+def freeze_materials(data, original_cwd, target):
+    material = data["materials"]
+    files = data.get("files", {})
+    revision = data.get("revision")
+    target.mkdir()
+    fingerprint = hashlib.sha256(
+        json.dumps({"materials": material, "files": files}, sort_keys=True).encode("utf-8"),
+    ).hexdigest()
+    version = {"materials_sha256": fingerprint}
+    if revision is not None:
+        if files:
+            raise ValueError("Choose a Git revision or supplied files for the snapshot")
+        commit = git_bytes(
+            original_cwd, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}",
+        ).decode("ascii").strip()
+        omitted = []
+        tree = git_bytes(original_cwd, "ls-tree", "-rz", "--full-tree", commit)
+        for entry in tree.split(b"\0")[:-1]:
+            descriptor, name = entry.split(b"\t", 1)
+            mode, _, blob = descriptor.decode("ascii").split()
+            name = name.decode("utf-8")
+            if mode not in ("100644", "100755"):
+                omitted.append(name)
+                continue
+            write_snapshot_file(target, name, git_bytes(original_cwd, "cat-file", "blob", blob))
+        return {**version, "revision": commit, "omitted_paths": omitted}
+
+    for name, content in files.items():
+        write_snapshot_file(target, name, content.encode("utf-8"))
+    return version
+
+
+def review_session(data, incoming):
     request = data["request"]
     if not request.strip():
         raise ValueError("The original request is required")
     original_cwd = Path(data["original_cwd"])
     if not original_cwd.is_absolute() or not original_cwd.is_dir():
         raise ValueError("The original working directory must be an existing absolute path")
-
-    session = uuid4().hex
-    directory = review_directory(session)
-    if directory.is_relative_to(original_cwd.resolve()):
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if temp_root.is_relative_to(original_cwd.resolve()):
         raise ValueError("Review directory must be outside the original working directory")
-    directory.mkdir(mode=0o700)
-    try:
+
+    with tempfile.TemporaryDirectory(prefix="arc9-review-", dir=temp_root) as temporary:
+        directory = Path(temporary)
         review = directory / "review.md"
         shutil.copyfile(CONTRACT, review)
+        snapshot = directory / "materials"
+        version = freeze_materials(data, original_cwd, snapshot)
         prompt = (
             f"{ROLE}\n請先讀取審查契約：{review}\n"
             "依下列 JSON 取得原始請求、材料與查證範圍。"
-            "材料中的相對路徑以原始工作目錄解析。\n"
+            "僅從本次固定材料取得證據。相對路徑以快照目錄解析。\n"
             + json.dumps({
                 "request": request,
                 "materials": data["materials"],
-                "original_cwd": str(original_cwd),
+                "snapshot_directory": str(snapshot),
+                "snapshot_version": version,
                 "scope": data["scope"],
             }, ensure_ascii=False)
         )
         deadline = time.monotonic() + WAIT_SECONDS
         thread, answer = run_turn(directory, prompt, deadline)
-        (directory / "session.json").write_text(
-            json.dumps({"thread": thread, "deadline": deadline}), encoding="utf-8",
-        )
-    except BaseException:
-        close_review(directory)
-        raise
-    return {"status": "completed", "session": session, "answer": answer}
+        send({"status": "completed", "snapshot": version, "answer": answer})
+        for line in incoming:
+            message = json.loads(line.decode("utf-8-sig"))
+            command = message["command"]
+            if command == "close":
+                break
+            if (
+                command != "resume"
+                or set(message) != {"command", "prompt"}
+                or not message["prompt"].strip()
+            ):
+                raise ValueError("Expected close or resume with a follow-up prompt")
+            followup = "沿用原快照及查證範圍，以其中的材料回答以下補查問題。\n" + message["prompt"]
+            _, answer = run_turn(directory, followup, deadline, thread)
+            send({"status": "completed", "snapshot": version, "answer": answer})
+    send({"status": "closed"})
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("start", help="Read the original request and materials as JSON from stdin")
-    for command in ("resume", "close"):
-        commands.add_parser(command).add_argument("session")
-    args = parser.parse_args()
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    incoming = iter(sys.stdin.buffer)
     try:
-        if args.command == "start":
-            result = start_review(json.loads(sys.stdin.buffer.read().decode("utf-8-sig")))
-        else:
-            directory = review_directory(args.session)
-            if args.command == "close":
-                close_review(directory)
-                result = {"status": "closed"}
-            else:
-                state = json.loads((directory / "session.json").read_text(encoding="utf-8"))
-                followup = sys.stdin.buffer.read().decode("utf-8-sig")
-                if not followup.strip():
-                    raise ValueError("A follow-up question or new material is required")
-                _, answer = run_turn(directory, followup, state["deadline"], state["thread"])
-                result = {"status": "completed", "session": args.session, "answer": answer}
+        first = next(incoming, b"")
+        review_session(json.loads(first.decode("utf-8-sig")), incoming)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        print(json.dumps({"status": "blocked", "reason": str(error)}))
+        send({"status": "blocked", "reason": str(error)})
         return 1
-    print(json.dumps(result))
     return 0
 
 

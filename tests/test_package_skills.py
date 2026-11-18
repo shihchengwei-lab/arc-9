@@ -23,7 +23,7 @@ class PackagingTests(unittest.TestCase):
 
     def test_standalone_archive_contains_approved_content_and_manual_policy(self):
         with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary)
+            output = Path(temporary) / "package"
             self.packager.package(ROOT, output)
             with zipfile.ZipFile(output / "arc-9.zip") as archive:
                 expected_paths = {
@@ -60,14 +60,15 @@ class PackagingTests(unittest.TestCase):
 
     def test_check_detects_edited_skill_without_overwriting_it(self):
         with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary)
+            output = Path(temporary) / "package"
             for relative in ("SKILL.md", "references/review.md", "references/output.md"):
                 with self.subTest(relative=relative):
-                    self.packager.package(ROOT, output)
-                    target = output / f"skills/{SKILL}" / relative
+                    candidate = output.with_name(Path(relative).stem)
+                    self.packager.package(ROOT, candidate)
+                    target = candidate / f"skills/{SKILL}" / relative
                     target.write_text("unexpected manual edit", encoding="utf-8")
                     with self.assertRaises(ValueError):
-                        self.packager.package(ROOT, output, check=True)
+                        self.packager.package(ROOT, candidate, check=True)
                     self.assertEqual(
                         target.read_text(encoding="utf-8"), "unexpected manual edit"
                     )
@@ -99,64 +100,41 @@ class PackagingTests(unittest.TestCase):
 
     def test_check_detects_obsolete_outputs_without_deleting_them(self):
         with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary)
+            output = Path(temporary) / "package"
             for relative in ("masters-lens/SKILL.md", f"{SKILL}/obsolete/scenes.md"):
                 with self.subTest(relative=relative):
-                    self.packager.package(ROOT, output)
-                    target = output / "skills" / relative
+                    candidate = output.with_name(Path(relative).stem)
+                    self.packager.package(ROOT, candidate)
+                    target = candidate / "skills" / relative
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_text("obsolete output", encoding="utf-8")
                     with self.assertRaises(ValueError):
-                        self.packager.package(ROOT, output, check=True)
+                        self.packager.package(ROOT, candidate, check=True)
                     self.assertEqual(target.read_text(encoding="utf-8"), "obsolete output")
                     target.unlink()
                     with self.assertRaises(ValueError):
-                        self.packager.package(ROOT, output, check=True)
+                        self.packager.package(ROOT, candidate, check=True)
                     self.assertTrue(target.parent.is_dir())
 
-    def test_rebuild_removes_obsolete_outputs_and_matches_archive(self):
+    def test_build_refuses_an_existing_output_without_removing_files(self):
         with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary)
-            legacy = output / "skills/masters-lens/agents/openai.yaml"
-            legacy.parent.mkdir(parents=True)
-            legacy.write_text("obsolete policy", encoding="utf-8")
-            (output / "skills/structure").mkdir()
-            (output / "skills/evidence").mkdir()
-            extra = output / f"skills/{SKILL}/old.txt"
-            extra.parent.mkdir()
-            extra.write_text("obsolete file", encoding="utf-8")
-            old_scene = output / f"skills/{SKILL}/references/scenes.md"
-            old_scene.parent.mkdir()
-            old_scene.write_text("obsolete scene library", encoding="utf-8")
-            other_output = output / "notes.txt"
-            other_output.write_text("keep this", encoding="utf-8")
-            self.packager.package(ROOT, output)
-            self.packager.package(ROOT, output, check=True)
-
-            self.assertEqual(
-                {path.name for path in (output / "skills").iterdir()}, {SKILL}
-            )
-            self.assertFalse(extra.exists())
-            self.assertFalse(old_scene.exists())
-            self.assertTrue(old_scene.parent.is_dir())
-            self.assertEqual(other_output.read_text(encoding="utf-8"), "keep this")
-            with zipfile.ZipFile(output / "arc-9.zip") as archive:
-                disk_files = {
-                    path.relative_to(output / "skills").as_posix(): path.read_bytes()
-                    for path in (output / "skills").rglob("*") if path.is_file()
-                }
-                self.assertEqual(set(archive.namelist()), set(disk_files))
-                for relative, content in disk_files.items():
-                    self.assertEqual(archive.read(relative), content)
+            output = Path(temporary) / "package"
+            output.mkdir()
+            sentinel = output / "keep.txt"
+            sentinel.write_bytes(b"keep this")
+            with self.assertRaises(FileExistsError):
+                self.packager.package(ROOT, output)
+            self.assertEqual(set(output.iterdir()), {sentinel})
+            self.assertEqual(sentinel.read_bytes(), b"keep this")
 
     def test_check_detects_changed_archive_and_build_is_repeatable(self):
         with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary)
+            output = Path(temporary) / "first"
+            second = output.with_name("second")
             self.packager.package(ROOT, output)
+            self.packager.package(ROOT, second)
             archive = output / "arc-9.zip"
-            original = archive.read_bytes()
-            self.packager.package(ROOT, output)
-            self.assertEqual(original, archive.read_bytes())
+            self.assertEqual(archive.read_bytes(), (second / archive.name).read_bytes())
             archive.write_bytes(b"broken archive")
             with self.assertRaises(ValueError):
                 self.packager.package(ROOT, output, check=True)
@@ -188,7 +166,7 @@ class PackagingTests(unittest.TestCase):
 
                     CreateJunction(str(outside), str(junction))
                     try:
-                        with self.assertRaisesRegex(ValueError, "linked path"):
+                        with self.assertRaises((ValueError, FileExistsError)):
                             self.packager.package(ROOT, output, check=check)
                         self.assertEqual(set(outside.iterdir()), {sentinel})
                         self.assertEqual(sentinel.read_bytes(), b"keep this")
@@ -197,7 +175,7 @@ class PackagingTests(unittest.TestCase):
                     finally:
                         junction.rmdir()
 
-    def test_rebuild_replaces_hard_linked_outputs_without_overwriting_external_files(self):
+    def test_build_refuses_hard_linked_outputs_without_overwriting_external_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             fixture = Path(temporary)
             output = fixture / "dist"
@@ -215,11 +193,11 @@ class PackagingTests(unittest.TestCase):
             for target, sentinel in sentinels.items():
                 self.assertTrue(target.samefile(sentinel))
 
-            self.packager.package(ROOT, output)
-            self.packager.package(ROOT, output, check=True)
+            with self.assertRaises(FileExistsError):
+                self.packager.package(ROOT, output)
             for target, sentinel in sentinels.items():
                 self.assertEqual(sentinel.read_bytes(), b"keep this")
-                self.assertFalse(target.samefile(sentinel))
+                self.assertTrue(target.samefile(sentinel))
 
     @unittest.skipUnless(os.name == "nt", "requires exact Windows paths")
     def test_package_rejects_names_that_win32_would_rewrite(self):
@@ -256,9 +234,8 @@ class PackagingTests(unittest.TestCase):
                     else:
                         entry.write_bytes(b"ambiguous name")
                     try:
-                        for check in (True, False):
-                            with self.assertRaisesRegex(ValueError, "ambiguous Windows name"):
-                                self.packager.package(ROOT, output, check=check)
+                        with self.assertRaisesRegex(ValueError, "ambiguous Windows name"):
+                            self.packager.package(ROOT, output, check=True)
                         self.assertEqual(skill.read_bytes(), original_skill)
                         self.assertEqual(obsolete.read_bytes(), b"leave this on rejection")
                         self.assertEqual(set(outside.iterdir()), {sentinel})
@@ -273,9 +250,9 @@ class PackagingTests(unittest.TestCase):
                         else:
                             entry.unlink()
 
-    def test_check_detects_wrong_case_and_rebuild_restores_package_names(self):
+    def test_check_detects_wrong_case_and_new_build_uses_package_names(self):
         with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary)
+            output = Path(temporary) / "package"
             self.packager.package(ROOT, output)
             skills = output / "skills"
             misnamed = skills / SKILL.upper()
@@ -284,8 +261,10 @@ class PackagingTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "Package differs"):
                 self.packager.package(ROOT, output, check=True)
-            self.packager.package(ROOT, output)
-            self.packager.package(ROOT, output, check=True)
+            candidate = output.with_name("candidate")
+            self.packager.package(ROOT, candidate)
+            self.packager.package(ROOT, candidate, check=True)
+            skills = candidate / "skills"
             self.assertEqual({path.name for path in skills.iterdir()}, {SKILL})
             self.assertIn("SKILL.md", {path.name for path in (skills / SKILL).iterdir()})
 

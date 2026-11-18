@@ -42,37 +42,100 @@ class ReviewTests(unittest.TestCase):
         resources.enter_context(patch.dict(os.environ, {"CODEX_APP_RUNTIME_CLI_PATH": "test-codex"}))
         self.data = {
             "request": "可否交付？",
-            "materials": ["src/input.txt"],
+            "materials": "Review src/input.txt.",
+            "files": {"src/input.txt": "Initial content"},
             "original_cwd": str(self.project),
-            "scope": str(self.project),
+            "scope": "src/input.txt",
         }
 
-    def test_review_resumes_with_same_contract_and_remaining_time(self):
+    def test_review_process_orders_resume_before_close(self):
+        scheduled = iter([
+            b'{"command":"resume","prompt":"Follow-up"}',
+            b'{"command":"close"}',
+            b'{"command":"resume","prompt":"After close"}',
+        ])
+        directories = []
+
+        def execute_review(command, **arguments):
+            directory = arguments["cwd"]
+            directories.append(directory)
+            self.assertEqual((directory / "review.md").read_bytes(), runner.CONTRACT.read_bytes())
+            self.assertEqual(
+                (directory / "materials/src/input.txt").read_text(encoding="utf-8"),
+                "Initial content",
+            )
+            if len(directories) == 1:
+                self.assertEqual(command[command.index("--sandbox") + 1], "read-only")
+                prompt = arguments["input"].decode()
+                self.assertIn(self.data["request"], prompt)
+                self.assertNotIn(str(self.project), prompt)
+                (self.project / "input.txt").write_text("Unrelated live edit", encoding="utf-8")
+                self.assertEqual(arguments["timeout"], 240)
+                return events("intermediate", "初審")
+            self.assertEqual(command[-3:], ["resume", THREAD, "-"])
+            self.assertEqual(arguments["timeout"], 210)
+            return events("補查")
+
         with (
             patch.object(runner.time, "monotonic", side_effect=[100, 100, 130]),
-            patch.object(runner.subprocess, "run", side_effect=[
-                events("intermediate", "初審"), events("補查"),
-            ]) as execute,
+            patch.object(runner.subprocess, "run", side_effect=execute_review),
+            patch.object(runner, "send") as send,
         ):
-            result = runner.start_review(self.data)
-            self.assertEqual(result["answer"], "初審")
-            directory = runner.review_directory(result["session"])
-            self.assertEqual((directory / "review.md").read_bytes(), runner.CONTRACT.read_bytes())
-            first, = execute.call_args_list
-            self.assertEqual(first.kwargs["cwd"], directory)
-            self.assertIn(self.data["request"], first.kwargs["input"].decode())
-            self.assertIn("--sandbox", first.args[0])
-            self.assertEqual(first.args[0][first.args[0].index("--sandbox") + 1], "read-only")
-            self.assertEqual(first.kwargs["timeout"], 240)
-            state = json.loads((directory / "session.json").read_text(encoding="utf-8"))
-            _, answer = runner.run_turn(directory, "補查", state["deadline"], state["thread"])
-            self.assertEqual(answer, "補查")
-            second = execute.call_args_list[1]
-            self.assertEqual(second.args[0], first.args[0][:-1] + ["resume", THREAD, "-"])
-            self.assertEqual(second.kwargs["cwd"], directory)
-            self.assertEqual(second.kwargs["timeout"], 210)
+            runner.review_session(self.data, scheduled)
+            first, followup, closed = (call.args[0] for call in send.call_args_list)
+            self.assertEqual(first["answer"], "初審")
+            self.assertEqual(followup["answer"], "補查")
+            self.assertEqual(first["snapshot"], followup["snapshot"])
+            self.assertEqual(closed, {"status": "closed"})
+        self.assertEqual(len(directories), 2)
+        self.assertEqual(directories[0], directories[1])
+        self.assertEqual(list(self.scratch.iterdir()), [])
 
-        runner.close_review(directory)
+    def test_git_snapshot_uses_commit_bytes_and_does_not_follow_later_edits(self):
+        def git(*args):
+            return subprocess.check_output(
+                ["git", "-C", str(self.project), *args], stderr=subprocess.PIPE,
+            ).decode().strip()
+
+        def commit(message):
+            tree = git("write-tree")
+            return git("-c", "user.name=arc9", "-c", "user.email=arc9@example.invalid",
+                       "-c", "commit.gpgsign=false", "commit-tree", tree, "-m", message)
+
+        git("init")
+        tracked = self.project / "input.txt"
+        tracked.write_bytes(b"at initial revision")
+        git("add", "input.txt")
+        expected = commit("first")
+        git("update-ref", "HEAD", expected)
+        tracked.write_bytes(b"live worktree only")
+
+        data = {**self.data, "files": {}, "revision": "HEAD"}
+        scheduled = iter([b'{"command":"resume","prompt":"Check once more"}'])
+        snapshots = []
+
+        def execute_review(directory, prompt, deadline, thread_id=None):
+            snapshots.append((directory / "materials/input.txt").read_bytes())
+            if thread_id is None:
+                git("add", "input.txt")
+                git("update-ref", "HEAD", commit("second"))
+            return THREAD, "review result"
+
+        with patch.object(runner, "run_turn", side_effect=execute_review), patch.object(runner, "send") as send:
+            runner.review_session(data, scheduled)
+
+        self.assertNotEqual(git("rev-parse", "HEAD"), expected)
+        self.assertEqual(snapshots, [b"at initial revision", b"at initial revision"])
+        self.assertEqual(send.call_args_list[0].args[0]["snapshot"]["revision"], expected)
+        self.assertEqual(send.call_args_list[1].args[0]["snapshot"]["revision"], expected)
+        self.assertEqual(list(self.scratch.iterdir()), [])
+
+    def test_resume_cannot_supply_new_material(self):
+        scheduled = iter([b'{"command":"resume","prompt":"Check","files":{"file.txt":"new"}}'])
+        with patch.object(runner, "run_turn", return_value=(THREAD, "first")) as execute:
+            with patch.object(runner, "send"), self.assertRaisesRegex(ValueError, "Expected close or resume"):
+                runner.review_session(self.data, scheduled)
+        execute.assert_called_once()
         self.assertEqual(list(self.scratch.iterdir()), [])
 
     def test_unfinished_review_cleans_up_without_returning_partial_answer(self):
@@ -83,7 +146,7 @@ class ReviewTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 with patch.object(runner.subprocess, "run", side_effect=[reply]):
                     with self.assertRaisesRegex(ValueError, reason):
-                        runner.start_review(self.data)
+                        runner.review_session(self.data, iter(()))
                 self.assertEqual(list(self.scratch.iterdir()), [])
 
     def test_elapsed_deadline_does_not_launch_a_second_process(self):
