@@ -1,18 +1,18 @@
 ![Architecture Review Core 9](docs/images/arc9-hero.png)
 
-# arc-9
+# arc-9 — Software Architecture Review Skill for Codex
 
 [繁體中文](README.md)
 
-A proposal can look workable while allowing old data to overwrite corrections, exposing someone else’s files, or failing when interrupted work is retried.
+arc-9 (Architecture Review Core 9) is a read-only architecture review skill for Codex. Invoke `$arc9` to assess whether a software design meets its requirements and what needs to change or be verified before implementation or delivery.
 
-`$arc9` is a review tool you invoke manually in Codex. It traces data and operations, explains whether a proposal meets its requirements, and identifies what needs to change and why. When the proposal already meets the requirements, it says so.
+Can an old CSV import overwrite a correction when it retries? Can an accepted job start within the promised time? arc-9 traces data, permissions, and the order of operations to find where a design can fail. It also checks which scenarios the available evidence actually covers.
 
-Reviews look for changes to data, permissions and operations that prevent the failure from occurring. The reviewer runs in a separate Codex CLI process where a read-only sandbox blocks file writes.
+Provide a question and the materials to review. The review runs in a separate, read-only Codex CLI session and returns a verdict, its basis, and any changes or checks needed. [See the review rules](dist/skills/arc9/references/review.md)
 
-## Representative cases
+## Architecture review examples: CSV imports, tenant isolation, and overload
 
-See the [full inputs and answers](examples/csv-import/README.md) for the four CSV import cases.
+[See the full questions and answers for all four cases](examples/csv-import/README.md).
 
 | Proposed system | What the review found |
 |---|---|
@@ -21,20 +21,20 @@ See the [full inputs and answers](examples/csv-import/README.md) for the four CS
 | Twenty jobs arrive per second while two finish, with a maximum wait of 30 seconds. | Acknowledge only jobs the service can reliably accept, and poll the original job ID. Verify rejection at capacity, the wait limit, and end-to-end response time. |
 | The requirements allow resubmissions to overwrite data and require 1–500 rows per CSV file. | Accept the defined overwrite policy. Verify the row limits and whether two concurrent imports near the 2 MiB file limit meet the performance requirements. |
 
-## Get started
+## Install and use $arc9
 
-Use a Codex environment that can run terminal commands and a signed-in Codex CLI. On Windows, complete Codex sandbox setup first.
+Use a Codex environment that can run terminal commands, Python 3.10 or later, and a signed-in Codex CLI. On Windows, complete Codex sandbox setup first.
 
-1. [Download the ZIP](dist/arc-9.zip), extract it, and place the `arc9` folder in Codex’s skills directory. The default Windows location is `C:\Users\<username>\.codex\skills\`. If you set a different Codex data directory with `CODEX_HOME`, use its `skills` subdirectory.
+1. [Download the arc-9 skill ZIP](dist/arc-9.zip), extract it, and place the `arc9` folder in Codex’s skills directory. The default Windows location is `C:\Users\<username>\.codex\skills\`. If you set a different Codex data directory with `CODEX_HOME`, use its `skills` subdirectory.
 2. On the next turn, invoke it in the current task discussion:
 
 ```text
 $arc9 Review this proposal and identify any necessary changes.
 ```
 
-The response explains the verdict, reasons and next steps, separating required fixes from questions that need verification. It follows the request’s language by default. You can specify a language or length.
+The answer follows the request’s language by default. You can specify a language or length.
 
-You can also provide the full path to [SKILL.md](dist/skills/arc9/SKILL.md) and ask the model to read and use it. Keep the complete `arc9` folder, including `references`.
+You can also provide the full path to [SKILL.md](dist/skills/arc9/SKILL.md) and ask the model to read and use it. Keep the complete `arc9` folder, including `references` and `scripts`.
 
 See the [maintenance instructions](MAINTENANCE.md) for rebuild and test commands.
 

@@ -112,6 +112,7 @@ def package(root, output, check=False):
         f"{SKILL_NAME}/SKILL.md": skill.encode("utf-8"),
         f"{SKILL_NAME}/agents/openai.yaml": interface.encode("utf-8"),
         f"{SKILL_NAME}/LICENSE": license_text,
+        f"{SKILL_NAME}/scripts/run_review.py": (root / "drafts/scripts/run_review.py").read_bytes(),
     }
     for name in REFERENCE_NAMES:
         files[f"{SKILL_NAME}/references/{name}"] = (

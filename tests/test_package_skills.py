@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = "arc9"
 PACKAGE_FILES = (
     "SKILL.md", "agents/openai.yaml", "LICENSE",
-    "references/review.md", "references/output.md",
+    "references/review.md", "references/output.md", "scripts/run_review.py",
 )
 
 
@@ -45,6 +45,10 @@ class PackagingTests(unittest.TestCase):
                         archive.read(f"{SKILL}/references/{name}"),
                         (ROOT / "drafts/references" / name).read_bytes(),
                     )
+                self.assertEqual(
+                    archive.read(f"{SKILL}/scripts/run_review.py"),
+                    (ROOT / "drafts/scripts/run_review.py").read_bytes(),
+                )
                 expected_license = (ROOT / "LICENSE").read_bytes()
                 self.assertEqual(archive.read(f"{SKILL}/LICENSE"), expected_license)
                 body = archive.read(f"{SKILL}/SKILL.md").decode("utf-8")
@@ -75,6 +79,7 @@ class PackagingTests(unittest.TestCase):
             for relative in (
                 f"drafts/{SKILL}.md", "LICENSE",
                 "drafts/references/review.md", "drafts/references/output.md",
+                "drafts/scripts/run_review.py",
             ):
                 target = source / relative
                 target.parent.mkdir(parents=True, exist_ok=True)

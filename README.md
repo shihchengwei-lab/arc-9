@@ -1,18 +1,18 @@
 ![Architecture Review Core 9](docs/images/arc9-hero.png)
 
-# arc-9
+# arc-9｜Codex 軟體架構審查技能
 
 [English](README.en.md)
 
-方案看起來能用，仍可能讓舊資料覆蓋修正、讀到別人的檔案，或在中斷重試時出錯。
+arc-9（Architecture Review Core 9）是 Codex 的唯讀架構審查技能。當你要判斷一個軟體設計能否實作或交付時，可用 `$arc9` 檢查方案是否符合需求，以及交付前有哪些改動或驗證要做。
 
-`$arc9` 是在 Codex 中手動呼叫的審查工具。它沿資料與操作追查問題，指出方案是否符合需求、哪裡必須改，以及原因。方案已符合需求時，也會直接說明。
+例如，CSV 匯入的舊工作重試後會不會覆蓋修正？服務接受工作後，能不能在承諾時間內開始處理？arc-9 沿著資料、權限和操作順序找出問題發生的位置，再比較承諾涵蓋的情境與現有證據。
 
-審查優先尋找能從資料、權限與操作安排上避免錯誤的改法。審查者在獨立的 Codex CLI 程序查證，唯讀沙箱會阻止檔案寫入。
+你提供問題與審查材料，審查在獨立的 Codex CLI 唯讀會話執行。回答會交代判斷、依據，以及需要修改或補查的事項。[查看審查規則](dist/skills/arc9/references/review.md)
 
-## 代表案例
+## 架構審查案例：CSV 匯入、租戶隔離與過載
 
-四個 CSV 匯入案例的[完整題目與回答](examples/csv-import/README.md)。
+[查看四個案例的完整題目與回答](examples/csv-import/README.md)。
 
 | 題目中的方案 | 審查指出什麼 |
 |---|---|
@@ -21,20 +21,20 @@
 | 每秒收到 20 件工作，只能完成 2 件，卻承諾等待不超過 30 秒。 | 只有可靠接下的工作才回覆已受理，前端沿用原工作編號查詢。驗證滿載拒收、等待上限與完整回覆時間。 |
 | 需求接受重送覆寫，也要求每份 CSV 有 1–500 筆。 | 接受既定覆寫規則。交付前仍須核對筆數上下限，以及兩份接近 2 MiB 的檔案同時匯入能否達標。 |
 
-## 開始使用
+## 安裝與使用 $arc9
 
-需要可執行終端指令的 Codex 環境，以及已登入的 Codex CLI。Windows 需先完成 Codex 的沙箱設定。
+需要可執行終端指令的 Codex 環境、Python 3.10 以上，以及已登入的 Codex CLI。Windows 需先完成 Codex 的沙箱設定。
 
-1. [下載 ZIP](dist/arc-9.zip)，解壓縮後將 `arc9` 資料夾放入 Codex 的 skills 目錄。Windows 預設位置為 `C:\Users\<使用者名稱>\.codex\skills\`。若曾用 `CODEX_HOME` 指定其他 Codex 資料目錄，則使用該目錄下的 `skills`。
+1. [下載 arc-9 技能 ZIP](dist/arc-9.zip)，解壓縮後將 `arc9` 資料夾放入 Codex 的 skills 目錄。Windows 預設位置為 `C:\Users\<使用者名稱>\.codex\skills\`。若曾用 `CODEX_HOME` 指定其他 Codex 資料目錄，則使用該目錄下的 `skills`。
 2. 下個回合，在目前的任務討論中呼叫：
 
 ```text
 $arc9 請檢查目前方案有哪些必要改動。
 ```
 
-回答會說明判斷、理由與下一步，區分需要修改的地方和需要查證的事項。預設沿用請求的語言，也可指定語言或篇幅。
+回答預設沿用請求的語言，也可指定語言或篇幅。
 
-也可提供 [SKILL.md](dist/skills/arc9/SKILL.md) 的完整路徑，請模型讀取並使用；須保留完整的 `arc9` 資料夾，包含其中的 `references`。
+也可提供 [SKILL.md](dist/skills/arc9/SKILL.md) 的完整路徑，請模型讀取並使用；須保留完整的 `arc9` 資料夾，包含其中的 `references` 和 `scripts`。
 
 重建與測試請見[維護說明](MAINTENANCE.md)。
 

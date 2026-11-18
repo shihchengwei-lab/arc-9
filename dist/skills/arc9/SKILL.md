@@ -12,20 +12,12 @@ license: MIT
 
 ## 審查
 
-主模型依本檔位置解析[審查契約](references/review.md)和[編輯契約](references/output.md)的絕對路徑，載入編輯契約。用獨立的 Codex CLI 會話審查。若桌面環境提供 `CODEX_APP_RUNTIME_CLI_PATH`，用該執行檔代替下列 `codex`。
+從本檔位置解析[執行腳本](scripts/run_review.py)與[編輯契約](references/output.md)的絕對路徑，載入編輯契約。
 
-主模型在專案外建立本次審查專用的暫存目錄，先將審查契約原樣複製為該目錄內的 `review.md`，再以該目錄啟動唯讀 CLI。以標準輸入交接原始請求、材料、原始工作目錄的絕對路徑、允許的查證範圍和暫存契約的絕對路徑，請審查者讀取契約後回答。材料中的相對路徑以原始工作目錄解析。
+執行 `python <腳本絕對路徑> start`，以標準輸入交接 UTF-8 JSON，包含 `request`（原始請求）、`materials`（本次材料）、`original_cwd`（原始工作目錄的絕對路徑）與 `scope`（允許的查證範圍）。等待同一程序回傳結果。腳本在專案外準備審查契約副本並啟動獨立唯讀會話。
 
-在標準輸入中告知審查者：「你就是本次的獨立審查者。請直接審查並回傳結論，禁止從本會話另行啟動或委派 Codex 會話。」
-
-```text
-codex exec --sandbox read-only --ignore-user-config --ignore-rules --disable apps --disable plugins --disable hooks --disable memories -c approval_policy=never -c project_doc_max_bytes=0 -c web_search=disabled --skip-git-repo-check --cd <暫存目錄> --json -
-```
-
-Windows 加上 `-c windows.sandbox=elevated`。啟動子程序時，從它的環境移除 `CODEX_WINDOWS_REGISTERED_CORE` 和 `CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY`，讓 CLI 使用 Windows 的獨立沙箱。
-
-初審與補查共用同一等待期限、暫存目錄及契約副本。有新材料、前提改變，或能指出哪個漏項可用哪份材料查清時，用相同命令補查，把最後的 `-` 換成 `resume <thread_id> -`。使用初審 `thread.started` 事件的會話 ID。審查結束後清除暫存目錄。
+如有新材料、前提改變，或有具體漏項可補查，使用 `resume <session>`，以標準輸入交接補查問題和材料。取初審回傳的 `session`，沿用原會話、契約副本及等待期限。審查結束後用 `close <session>` 清除暫存檔案。
 
 ## 交接
 
-取審查會話完成回合的最後一則回答交給編輯。部分審查標明哪些問題尚未審查。若唯讀程序無法啟動或沒有可用結果，回報受阻及原因。
+以腳本回傳的 `answer` 編輯回答。部分審查標明哪些問題尚未審查。沒有可用回答時，回報受阻及腳本回傳的 `reason`。
