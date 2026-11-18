@@ -104,7 +104,7 @@ def write_snapshot_file(root, name, content):
 def git_bytes(cwd, *arguments):
     env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
     result = subprocess.run(
-        ["git", "--no-replace-objects", "-C", str(cwd), *arguments],
+        ["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(cwd), *arguments],
         capture_output=True, env=env,
     )
     if result.returncode:
@@ -113,36 +113,72 @@ def git_bytes(cwd, *arguments):
     return result.stdout
 
 
+def snapshot_scope(value):
+    if not isinstance(value, list) or any(not isinstance(path, str) for path in value):
+        raise ValueError("scope must be a list of snapshot-relative paths")
+    for path in value:
+        if path != ".":
+            snapshot_path(Path(), path)
+    return ["."] if "." in value else sorted(set(value))
+
+
+def select_scoped_files(entries, scope):
+    if scope == ["."]:
+        return entries
+
+    selected = {}
+    for path in scope:
+        matches = {
+            name: entry for name, entry in entries.items()
+            if name == path or name.startswith(path + "/")
+        }
+        if not matches:
+            raise ValueError(f"Snapshot scope path not found: {path}")
+        selected.update(matches)
+    return selected
+
+
+def git_snapshot(cwd, revision, scope):
+    if not scope:
+        raise ValueError("A Git snapshot requires a nonempty scope")
+    commit = git_bytes(
+        cwd, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}",
+    ).decode("ascii").strip()
+    paths = [] if scope == ["."] else scope
+    tree = git_bytes(cwd, "ls-tree", "-rz", "--full-tree", commit, "--", *paths)
+    entries = {}
+    for entry in tree.split(b"\0")[:-1]:
+        descriptor, name = entry.split(b"\t", 1)
+        mode, _, blob = descriptor.decode("ascii").split()
+        entries[name.decode("utf-8")] = (mode, blob)
+    return commit, select_scoped_files(entries, scope)
+
+
 def freeze_materials(data, original_cwd, target):
+    scope = snapshot_scope(data["scope"])
     material = data["materials"]
     files = data.get("files", {})
     revision = data.get("revision")
+    version = {"scope": scope}
     target.mkdir()
-    fingerprint = hashlib.sha256(
-        json.dumps({"materials": material, "files": files}, sort_keys=True).encode("utf-8"),
-    ).hexdigest()
-    version = {"materials_sha256": fingerprint}
     if revision is not None:
         if files:
             raise ValueError("Choose a Git revision or supplied files for the snapshot")
-        commit = git_bytes(
-            original_cwd, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}",
-        ).decode("ascii").strip()
+        commit, entries = git_snapshot(original_cwd, revision, scope)
         omitted = []
-        tree = git_bytes(original_cwd, "ls-tree", "-rz", "--full-tree", commit)
-        for entry in tree.split(b"\0")[:-1]:
-            descriptor, name = entry.split(b"\t", 1)
-            mode, _, blob = descriptor.decode("ascii").split()
-            name = name.decode("utf-8")
+        for name, (mode, blob) in entries.items():
             if mode not in ("100644", "100755"):
                 omitted.append(name)
                 continue
             write_snapshot_file(target, name, git_bytes(original_cwd, "cat-file", "blob", blob))
-        return {**version, "revision": commit, "omitted_paths": omitted}
+        version.update(revision=commit, omitted_paths=omitted)
+    else:
+        files = select_scoped_files(files, scope)
+        for name, content in files.items():
+            write_snapshot_file(target, name, content.encode("utf-8"))
 
-    for name, content in files.items():
-        write_snapshot_file(target, name, content.encode("utf-8"))
-    return version
+    fingerprint = json.dumps({"materials": material, "files": files}, sort_keys=True).encode("utf-8")
+    return {**version, "materials_sha256": hashlib.sha256(fingerprint).hexdigest()}
 
 
 def review_session(data, incoming):
@@ -171,7 +207,6 @@ def review_session(data, incoming):
                 "materials": data["materials"],
                 "snapshot_directory": str(snapshot),
                 "snapshot_version": version,
-                "scope": data["scope"],
             }, ensure_ascii=False)
         )
         deadline = time.monotonic() + WAIT_SECONDS

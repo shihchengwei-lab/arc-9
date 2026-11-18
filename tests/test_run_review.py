@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "drafts/scripts/run_review.py"
+SOURCE = Path(__file__).resolve().parents[1] / "skills/arc9/scripts/run_review.py"
 SPEC = importlib.util.spec_from_file_location("run_review", SOURCE)
 runner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runner)
@@ -43,9 +43,12 @@ class ReviewTests(unittest.TestCase):
         self.data = {
             "request": "可否交付？",
             "materials": "Review src/input.txt.",
-            "files": {"src/input.txt": "Initial content"},
+            "files": {
+                "src/input.txt": "Initial content",
+                "src-other/not-for-review.txt": "Excluded content",
+            },
             "original_cwd": str(self.project),
-            "scope": "src/input.txt",
+            "scope": ["src"],
         }
 
     def test_review_process_orders_resume_before_close(self):
@@ -60,6 +63,7 @@ class ReviewTests(unittest.TestCase):
             directory = arguments["cwd"]
             directories.append(directory)
             self.assertEqual((directory / "review.md").read_bytes(), runner.CONTRACT.read_bytes())
+            self.assertFalse((directory / "materials/src-other").exists())
             self.assertEqual(
                 (directory / "materials/src/input.txt").read_text(encoding="utf-8"),
                 "Initial content",
@@ -69,6 +73,7 @@ class ReviewTests(unittest.TestCase):
                 prompt = arguments["input"].decode()
                 self.assertIn(self.data["request"], prompt)
                 self.assertNotIn(str(self.project), prompt)
+                self.assertNotIn("Excluded content", prompt)
                 (self.project / "input.txt").write_text("Unrelated live edit", encoding="utf-8")
                 self.assertEqual(arguments["timeout"], 240)
                 return events("intermediate", "初審")
@@ -105,17 +110,19 @@ class ReviewTests(unittest.TestCase):
         git("init")
         tracked = self.project / "input.txt"
         tracked.write_bytes(b"at initial revision")
-        git("add", "input.txt")
+        (self.project / "excluded.txt").write_bytes(b"outside the scope")
+        git("add", "input.txt", "excluded.txt")
         expected = commit("first")
         git("update-ref", "HEAD", expected)
         tracked.write_bytes(b"live worktree only")
 
-        data = {**self.data, "files": {}, "revision": "HEAD"}
+        data = {**self.data, "files": {}, "revision": "HEAD", "scope": ["input.txt"]}
         scheduled = iter([b'{"command":"resume","prompt":"Check once more"}'])
         snapshots = []
 
         def execute_review(directory, prompt, deadline, thread_id=None):
             snapshots.append((directory / "materials/input.txt").read_bytes())
+            self.assertFalse((directory / "materials/excluded.txt").exists())
             if thread_id is None:
                 git("add", "input.txt")
                 git("update-ref", "HEAD", commit("second"))
@@ -128,7 +135,31 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(snapshots, [b"at initial revision", b"at initial revision"])
         self.assertEqual(send.call_args_list[0].args[0]["snapshot"]["revision"], expected)
         self.assertEqual(send.call_args_list[1].args[0]["snapshot"]["revision"], expected)
+        self.assertEqual(send.call_args_list[1].args[0]["snapshot"]["scope"], ["input.txt"])
         self.assertEqual(list(self.scratch.iterdir()), [])
+
+    def test_unknown_or_unstructured_scope_blocks_before_review(self):
+        for scope, reason in (
+            (["missing.txt"], "Snapshot scope path not found"),
+            ("src", "scope must be a list"),
+        ):
+            with self.subTest(scope=scope):
+                with patch.object(runner, "run_turn") as execute, self.assertRaisesRegex(ValueError, reason):
+                    runner.review_session({**self.data, "scope": scope}, iter(()))
+                execute.assert_not_called()
+                self.assertEqual(list(self.scratch.iterdir()), [])
+
+    def test_text_only_scope_does_not_materialize_files(self):
+        with patch.object(runner, "run_turn") as execute, patch.object(runner, "send"):
+            def check_snapshot(directory, prompt, deadline):
+                self.assertEqual(list((directory / "materials").iterdir()), [])
+                self.assertIn("Review src/input.txt.", prompt)
+                self.assertNotIn("Initial content", prompt)
+                return THREAD, "review result"
+
+            execute.side_effect = check_snapshot
+            runner.review_session({**self.data, "scope": []}, iter(()))
+            execute.assert_called_once()
 
     def test_resume_cannot_supply_new_material(self):
         scheduled = iter([b'{"command":"resume","prompt":"Check","files":{"file.txt":"new"}}'])

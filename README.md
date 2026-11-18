@@ -8,7 +8,7 @@ arc-9（Architecture Review Core 9）是 Codex 的唯讀架構審查技能。當
 
 例如，CSV 匯入的舊工作重試後會不會覆蓋修正？服務接受工作後，能不能在承諾時間內開始處理？arc-9 沿著資料、權限和操作順序找出問題發生的位置，再比較承諾涵蓋的情境與現有證據。
 
-你提供問題與審查材料，審查在獨立的 Codex CLI 唯讀會話執行，初審與補查沿用同一份材料快照。回答會交代判斷、依據，以及需要修改或補查的事項。[查看審查規則](dist/skills/arc9/references/review.md)
+你提供問題與審查材料，審查在獨立的 Codex CLI 唯讀會話執行，初審與補查沿用同一份材料快照。回答會交代判斷、依據，以及需要修改或補查的事項。[查看審查規則](skills/arc9/references/review.md)
 
 ## 架構審查案例：CSV 匯入、租戶隔離與過載
 
@@ -25,7 +25,7 @@ arc-9（Architecture Review Core 9）是 Codex 的唯讀架構審查技能。當
 
 需要可執行終端指令的 Codex 環境、Python 3.10 以上，以及已登入的 Codex CLI。Windows 需先完成 Codex 的沙箱設定。
 
-1. [下載 arc-9 技能 ZIP](dist/arc-9.zip)，解壓縮後將 `arc9` 資料夾放入 Codex 的 skills 目錄。Windows 預設位置為 `C:\Users\<使用者名稱>\.codex\skills\`。若曾用 `CODEX_HOME` 指定其他 Codex 資料目錄，則使用該目錄下的 `skills`。
+1. 取得此儲存庫的本機副本，將 [skills/arc9](skills/arc9) 整個資料夾複製到 Codex 的 skills 目錄。Windows 預設位置為 `C:\Users\<使用者名稱>\.codex\skills\`。若曾用 `CODEX_HOME` 指定其他 Codex 資料目錄，則使用該目錄下的 `skills`。
 2. 下個回合，在目前的任務討論中呼叫：
 
 ```text
@@ -34,7 +34,7 @@ $arc9 請檢查目前方案有哪些必要改動。
 
 回答預設沿用請求的語言，也可指定語言或篇幅。
 
-也可提供 [SKILL.md](dist/skills/arc9/SKILL.md) 的完整路徑，請模型讀取並使用；須保留完整的 `arc9` 資料夾，包含其中的 `references` 和 `scripts`。
+也可提供 [SKILL.md](skills/arc9/SKILL.md) 的完整路徑，請模型讀取並使用；須保留完整的 `arc9` 資料夾，包含其中的 `references` 和 `scripts`。
 
 重建與測試請見[維護說明](MAINTENANCE.md)。
 
