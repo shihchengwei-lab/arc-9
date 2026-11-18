@@ -20,4 +20,4 @@ python -B -X utf8 -m unittest discover -s tests -v
 
 ## 案例
 
-[CSV 匯入案例](examples/csv-import/README.md)收錄四份題目與完整回答。更新案例時，用同一組題目重跑，再依新回答更新中英文 README 的摘要。
+[CSV 匯入案例](examples/csv-import/README.md)收錄四份題目與完整回答。更新案例時，用同一組題目重跑，再依新回答更新根 README 的案例摘要。

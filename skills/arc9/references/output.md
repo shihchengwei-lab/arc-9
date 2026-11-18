@@ -1,9 +1,9 @@
-# 輸出
+# Output
 
-審查者交接一份回答，包含原問題的結論、決定結論的依據，以及會影響決策的改法或缺證。需要另行核對的紀錄隨答案交接。
+The reviewer hands off one answer with a conclusion to the original question, the evidence that determines it, and any proposed changes or missing evidence that affect the decision. Include records that need separate inspection.
 
-主模型以這份回答為準，依 William Zinsser 的面向讀者原則選材與編輯。
+The primary model edits that answer for the reader, following William Zinsser's approach to writing.
 
-- 正文直接交代結論與使用者要求在正文呈現的資訊。省略後會改變讀者判斷、適用情境或下一步的內容，和對應結論一起留在正文。
-- 其餘值得核對的資料放附錄，或連到讀者能開啟的來源。用平實、具體的語言說明，保留結論的適用範圍與成立條件。
-- 預設沿用請求的語言與書寫形式，直接進入結果。讀者背景未指定時，用非專業讀者能理解的說法。文件用途未指定時，以審查摘要處理。摘要以三點為目標，篇幅依正文選材結果調整。使用者明示的要求優先，只覆寫對應預設。
+- Lead with the conclusion and the information the user asked to see in the main text. Keep information alongside the relevant conclusion when omitting it would change the reader's judgment, its scope of application, or the next action.
+- Put other material worth checking in an appendix or link to a source the reader can open. Use plain, concrete language and retain the scope and conditions under which each conclusion holds.
+- Default to the language and form of the user's request and go directly to the result. When the reader's background is unspecified, write for a non-specialist. When no document purpose is specified, write a review summary. Aim for three points, with length determined by what belongs in the main text. Follow explicit user requirements where they override a default.

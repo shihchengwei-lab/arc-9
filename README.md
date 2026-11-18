@@ -1,43 +1,53 @@
 ![Architecture Review Core 9](docs/images/arc9-hero.png)
 
-# arc-9｜Codex 軟體架構審查技能
+# arc-9 — Software Architecture Review Skill for Codex
 
-[English](README.en.md)
+[繁中快速入口](#繁中快速入口)
 
-arc-9（Architecture Review Core 9）是 Codex 的唯讀架構審查技能。當你要判斷一個軟體設計能否實作或交付時，可用 `$arc9` 檢查方案是否符合需求，以及交付前有哪些改動或驗證要做。
+arc-9 (Architecture Review Core 9) is a read-only architecture review skill for Codex. Invoke `$arc9` to assess whether a software design meets its requirements and what needs to change or be verified before implementation or delivery.
 
-例如，CSV 匯入的舊工作重試後會不會覆蓋修正？服務接受工作後，能不能在承諾時間內開始處理？arc-9 沿著資料、權限和操作順序找出問題發生的位置，再比較承諾涵蓋的情境與現有證據。
+Can an old CSV import overwrite a correction when it retries? Can an accepted job start within the promised time? arc-9 traces data, permissions, and the order of operations to find where a design can fail. It also checks which scenarios the available evidence actually covers.
 
-每次審查將一個問題及固定材料交給獨立的 Codex CLI 唯讀會話。補查時，沿用同一版材料另開審查。回答會交代判斷、依據，以及需要修改或補查的事項。[查看審查規則](skills/arc9/references/review.md)
+Each review sends one question and a fixed set of materials to a separate, read-only Codex CLI session. A follow-up starts its own review using the same version of the materials. The answer gives a verdict, its basis, and any changes or checks needed. [See the review rules](skills/arc9/references/review.md)
 
-## 架構審查案例：CSV 匯入、租戶隔離與過載
+## Architecture review examples: CSV imports, tenant isolation, and overload
 
-[查看四個案例的完整題目與回答](examples/csv-import/README.md)。
+[See the full questions and answers for all four cases](examples/csv-import/README.md).
 
-| 題目中的方案 | 審查指出什麼 |
+| Proposed system | What the review found |
 |---|---|
-| 少量匯入先加了多格式支援與佇列。舊工作重試可能覆蓋後來的修正。 | 釐清哪次寫入優先。即使整批一起提交，也要驗證舊工作在修正完成後重跑，仍會保留修正值。 |
-| 系統檢查有權存取的目錄，開檔時卻可能繞到其他人的目錄。 | 由可信的租戶身分決定實際開啟的檔案。已排隊的舊工作也要套用開檔限制。 |
-| 每秒收到 20 件工作，只能完成 2 件，卻承諾等待不超過 30 秒。 | 只有可靠接下的工作才回覆已受理，前端沿用原工作編號查詢。驗證滿載拒收、等待上限與完整回覆時間。 |
-| 需求接受重送覆寫，也要求每份 CSV 有 1–500 筆。 | 接受既定覆寫規則。交付前仍須核對筆數上下限，以及兩份接近 2 MiB 的檔案同時匯入能否達標。 |
+| A small import adds support for more formats and a queue. Retrying an old job can overwrite a later correction. | Define which write takes precedence. Even with a single transaction per import, verify that replaying an old job after a correction preserves the corrected value. |
+| The system checks an authorized directory, but opening the file can reach someone else’s directory. | Use the trusted tenant identity to determine which file to open. Apply the same restriction to jobs already in the queue. |
+| Twenty jobs arrive per second while two finish, with a maximum wait of 30 seconds. | Acknowledge only jobs the service can reliably accept, and poll the original job ID. Verify rejection at capacity, the wait limit, and end-to-end response time. |
+| The requirements allow resubmissions to overwrite data and require 1–500 rows per CSV file. | Accept the defined overwrite policy. Verify the row limits and whether two concurrent imports near the 2 MiB file limit meet the performance requirements. |
 
-## 安裝與使用 $arc9
+## Install and use arc9
 
-需要可執行終端指令的 Codex 環境、Python 3.10 以上，以及已登入的 Codex CLI。Windows 需先完成 Codex 的沙箱設定。
+Use a Codex environment that can run terminal commands, Python 3.10 or later, and a signed-in Codex CLI. On Windows, complete Codex sandbox setup first.
 
-1. 取得此儲存庫的本機副本，將 [skills/arc9](skills/arc9) 整個資料夾複製到 Codex 的 skills 目錄。Windows 預設位置為 `C:\Users\<使用者名稱>\.codex\skills\`。若曾用 `CODEX_HOME` 指定其他 Codex 資料目錄，則使用該目錄下的 `skills`。
-2. 下個回合，在目前的任務討論中呼叫：
+1. Get a local copy of this repository and copy the entire [skills/arc9](skills/arc9) folder into Codex’s skills directory. The default Windows location is `C:\Users\<username>\.codex\skills\`. If you set a different Codex data directory with `CODEX_HOME`, use its `skills` subdirectory.
+2. On the next turn, invoke it in the current task discussion:
 
 ```text
-$arc9 請檢查目前方案有哪些必要改動。
+$arc9 Review this proposal and identify any necessary changes.
 ```
 
-回答預設沿用請求的語言，也可指定語言或篇幅。
+The answer follows the request’s language by default. You can specify a language or length.
 
-也可提供 [SKILL.md](skills/arc9/SKILL.md) 的完整路徑，請模型讀取並使用；須保留完整的 `arc9` 資料夾，包含其中的 `references` 和 `scripts`。
+You can also provide the full path to [SKILL.md](skills/arc9/SKILL.md) and ask the model to read and use it. Keep the complete `arc9` folder, including `references` and `scripts`.
 
-重建與測試請見[維護說明](MAINTENANCE.md)。
+See the [maintenance instructions](MAINTENANCE.md) for tests and release instructions.
 
-## 授權
+## 繁中快速入口
 
-本專案採用 [MIT License](LICENSE)。
+`$arc9` 是 Codex 的唯讀軟體架構審查技能。想知道目前方案能否交付，或還需要改什麼、查證什麼，可以直接用繁體中文提問。
+
+[安裝與使用](#install-and-use-arc9) · [繁中 CSV 匯入案例與完整回答](examples/csv-import/README.md)
+
+```text
+$arc9 請審查目前方案是否可交付，指出必要改動與待查證事項。
+```
+
+## License
+
+This project uses the [MIT License](LICENSE).
