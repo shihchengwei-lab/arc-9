@@ -67,6 +67,8 @@ def git_snapshot(cwd, revision, scope):
     commit = git_bytes(
         cwd, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}",
     ).decode("ascii").strip()
+    if revision != commit:
+        raise ValueError("Git materials require a full commit ID")
     paths = [] if scope == ["."] else scope
     tree = git_bytes(cwd, "ls-tree", "-rz", "--full-tree", commit, "--", *paths)
     entries = {}
@@ -78,13 +80,19 @@ def git_snapshot(cwd, revision, scope):
 
 
 def review_materials(data):
+    if not isinstance(data, dict) or not isinstance(data.get("text"), str):
+        raise ValueError("materials must be an object with a text field")
+    git_source = "revision" in data
+    allowed = {"text", "scope"} | ({"revision", "original_cwd"} if git_source else {"files"})
+    if data.keys() - allowed:
+        raise ValueError("Choose one material source: a Git commit or supplied files")
     scope = snapshot_scope(data["scope"])
     files = data.get("files", {})
     revision = data.get("revision")
     source = {"scope": scope, "omitted_paths": []}
-    if revision is not None:
-        if files:
-            raise ValueError("Choose a Git revision or supplied files")
+    if git_source:
+        if not isinstance(revision, str):
+            raise ValueError("Git materials require a full commit ID")
         cwd = Path(data["original_cwd"])
         if not cwd.is_absolute() or not cwd.is_dir():
             raise ValueError("Git source requires an existing absolute working directory")
@@ -103,13 +111,15 @@ def review_materials(data):
                         continue
             source["omitted_paths"].append(name)
     else:
+        if not isinstance(files, dict):
+            raise ValueError("files must map relative paths to text")
         files = select_scoped_files(files, scope)
 
     for name, content in files.items():
         validate_material_path(name)
         if not isinstance(content, str):
             raise ValueError(f"Expected UTF-8 text for {name}")
-    materials = {**source, "materials": data["materials"], "files": files}
+    materials = {**source, "text": data["text"], "files": files}
     fingerprint = hashlib.sha256(json.dumps(materials, sort_keys=True).encode("utf-8")).hexdigest()
     return materials, {**source, "materials_sha256": fingerprint}
 
@@ -155,10 +165,12 @@ def review_answer(prompt):
 
 
 def review(data):
+    if not isinstance(data, dict) or data.keys() != {"request", "materials"}:
+        raise ValueError("Expected exactly request and materials")
     request = data["request"]
     if not isinstance(request, str) or not request.strip():
         raise ValueError("The original request is required")
-    materials, source = review_materials(data)
+    materials, source = review_materials(data["materials"])
     contract = CONTRACT.read_bytes()
     prompt = (
         "你就是本次的獨立審查者。請直接回傳結論。\n"
@@ -166,7 +178,7 @@ def review(data):
         "以 JSON 內的材料為證據，引用其中的相對路徑與行號。\n\n"
         + contract.decode("utf-8")
         + "\n\n"
-        + json.dumps({"request": request, **materials}, ensure_ascii=False)
+        + json.dumps({"request": request, "materials": materials}, ensure_ascii=False)
     )
     source["contract_sha256"] = hashlib.sha256(contract).hexdigest()
     return {"status": "completed", "snapshot": source, "answer": review_answer(prompt)}
@@ -176,8 +188,6 @@ def main():
     argparse.ArgumentParser(description=__doc__).parse_args()
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
-        if not isinstance(data, dict):
-            raise ValueError("Expected one JSON review request")
         result = review(data)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(json.dumps({"status": "blocked", "reason": str(error)}))

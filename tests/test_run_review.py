@@ -27,12 +27,14 @@ class ReviewTests(unittest.TestCase):
     def setUp(self):
         self.data = {
             "request": "可否交付？",
-            "materials": "Review src/input.txt.",
-            "files": {
-                "src/input.txt": "Initial content",
-                "src-other/not-for-review.txt": "Excluded content",
+            "materials": {
+                "text": "Review src/input.txt.",
+                "files": {
+                    "src/input.txt": "Initial content",
+                    "src-other/not-for-review.txt": "Excluded content",
+                },
+                "scope": ["src"],
             },
-            "scope": ["src"],
         }
 
     def test_one_shot_reviews_share_only_material_and_contract_version(self):
@@ -53,7 +55,7 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(command[-1], "-")
             prompt = call.kwargs["input"].decode("utf-8")
             self.assertIn(runner.CONTRACT.read_text(encoding="utf-8"), prompt)
-            materials = json.loads(prompt.splitlines()[-1])
+            materials = json.loads(prompt.splitlines()[-1])["materials"]
             self.assertEqual(materials["files"], {"src/input.txt": "Initial content"})
             self.assertEqual(materials["scope"], ["src"])
         self.assertEqual(execute.call_count, 2)
@@ -80,14 +82,16 @@ class ReviewTests(unittest.TestCase):
             git("add", "input.txt", "image.bin", "outside.txt")
             initial = commit("initial")
             git("update-ref", "HEAD", initial)
-            data = {"request": "Review", "materials": "", "original_cwd": str(project),
-                    "revision": "HEAD", "scope": ["input.txt", "image.bin"]}
+            materials = {"text": "Provided context", "original_cwd": str(project),
+                         "revision": initial, "scope": ["input.txt", "image.bin"]}
 
-            first, version = runner.review_materials(data)
+            with self.assertRaisesRegex(ValueError, "full commit ID"):
+                runner.review_materials({**materials, "revision": "HEAD"})
+            first, version = runner.review_materials(materials)
             tracked.write_bytes(b"changed worktree")
             git("add", "input.txt")
             git("update-ref", "HEAD", commit("later"))
-            followup, followup_version = runner.review_materials({**data, "revision": version["revision"]})
+            followup, followup_version = runner.review_materials(materials)
 
             self.assertNotEqual(git("rev-parse", "HEAD"), initial)
             self.assertEqual(first["files"], {"input.txt": "at initial revision"})
@@ -95,15 +99,21 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(first, followup)
             self.assertEqual(version, followup_version)
 
+    def test_material_fields_outside_the_bundle_fail_before_review(self):
+        with patch.object(runner, "review_answer") as execute:
+            with self.assertRaisesRegex(ValueError, "Expected exactly request and materials"):
+                runner.review({**self.data, "scope": ["."]})
+            execute.assert_not_called()
+
     def test_missing_scope_fails_before_launching_reviewer(self):
         with patch.object(runner, "review_answer") as execute:
             with self.assertRaisesRegex(ValueError, "Snapshot scope path not found"):
-                runner.review({**self.data, "scope": ["missing.txt"]})
+                runner.review({**self.data, "materials": {**self.data["materials"], "scope": ["missing.txt"]}})
             execute.assert_not_called()
 
     def test_text_only_scope_does_not_send_supplied_files(self):
-        materials, version = runner.review_materials({**self.data, "scope": []})
-        self.assertEqual(materials["materials"], self.data["materials"])
+        materials, version = runner.review_materials({**self.data["materials"], "scope": []})
+        self.assertEqual(materials["text"], self.data["materials"]["text"])
         self.assertEqual(materials["files"], {})
         self.assertEqual(version["scope"], [])
 

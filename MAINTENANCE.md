@@ -6,7 +6,7 @@
 
 [skills/arc9](skills/arc9) 是維護與安裝使用的同一個目錄。[SKILL.md](skills/arc9/SKILL.md) 定義呼叫方式，[審查契約](skills/arc9/references/review.md) 定義查證與判斷，[輸出契約](skills/arc9/references/output.md) 定義編輯方式。[agents/openai.yaml](skills/arc9/agents/openai.yaml) 設定由使用者手動呼叫 `$arc9`。
 
-[審查腳本](skills/arc9/scripts/run_review.py) 選取固定文字材料，將材料和審查契約一起交給單次 Codex CLI 執行。每次輸入一份 JSON，回傳一則結果。Git 材料從指定提交讀取，未提交改動由呼叫端一次交接。補查是另一次獨立審查，沿用原本固定的材料。唯讀權限、執行期限與程序收尾由執行環境負責。
+[審查腳本](skills/arc9/scripts/run_review.py) 選取固定文字材料，將材料和審查契約一起交給單次 Codex CLI 執行。每次輸入包含問題與完整材料兩個欄位，回傳一則結果。Git 材料以完整提交 ID 固定，未提交改動由呼叫端一次交接。補查時原樣重用完整材料物件，只更換問題。唯讀權限、執行期限與程序收尾由執行環境負責。
 
 ## 驗證與發布
 
