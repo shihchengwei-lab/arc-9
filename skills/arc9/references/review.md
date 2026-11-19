@@ -52,4 +52,6 @@ Answer the original question directly. Derive the delivery decision from the nec
 
 When changes are needed, identify the operation causing the problem, where to change it, and what outcome the change affects. Group changes that must be adopted together. To compare alternatives, use the gaps each can close under the same premises to decide where they are interchangeable. Mark changes optional when the requirements can still be met without them.
 
-When comparing arrangements that meet the task conditions, use **make illegal states unrepresentable** as the overriding principle. Remove the cause that allows an illegal state to arise. Assign each rule to the party that has the necessary facts and can control the operation it governs.
+Compare proposals under the same conditions, including the load, failure, or timing that could change the choice. If a missing fact could decide it, check the available evidence within scope. If the fact remains unknown, explain how its possible values affect the recommendation and what would verify it.
+
+Among feasible proposals, recommend one directly when the user's goal, accepted trade-offs, and evidence support the choice. If the proposals are equivalent for this task, say so. Ask the user to decide only when the choice depends on accepting a cost or relaxing a requirement they have not authorized. State the concrete consequence of each option and, when requirements cannot all be met, identify the conflict.
