@@ -8,7 +8,7 @@ arc-9 (Architecture Review Core 9) is a read-only architecture review skill for 
 
 Can an old CSV import overwrite a correction when it retries? Can an accepted job start within the promised time? arc-9 traces data, permissions, and the order of operations to find where a design can fail. It also checks which scenarios the available evidence actually covers.
 
-Each review sends one question and a fixed set of materials to a separate, read-only Codex CLI session. A follow-up starts its own review using the same version of the materials. The answer gives a verdict, its basis, and any changes or checks needed. [See the review rules](skills/arc9/references/review.md)
+Each review sends one question and a fixed set of materials to a separate, read-only Codex CLI session. When a change affects release inputs, the first review checks how they reach the step that uses them. If the same materials can resolve a fact that would change a finding or the verdict, arc-9 starts one independent follow-up. The answer gives a verdict, its basis, and any changes or checks needed. [See the review rules](skills/arc9/references/review.md)
 
 ## Architecture review examples: CSV imports, tenant isolation, and overload
 
@@ -26,7 +26,7 @@ Each review sends one question and a fixed set of materials to a separate, read-
 Use a Codex environment that can run terminal commands, Python 3.10 or later, and a signed-in Codex CLI. On Windows, complete Codex sandbox setup first.
 
 1. Get a local copy of this repository and copy the entire [skills/arc9](skills/arc9) folder into Codex’s skills directory. The default Windows location is `C:\Users\<username>\.codex\skills\`. If you set a different Codex data directory with `CODEX_HOME`, use its `skills` subdirectory.
-2. On the next turn, invoke it in the current task discussion:
+2. On the next turn, invoke arc9 in the current task discussion:
 
 ```text
 $arc9 Review this proposal and identify any necessary changes.

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PureWindowsPath
 import shutil
@@ -75,7 +76,7 @@ def git_snapshot(cwd, revision, scope):
     for entry in tree.split(b"\0")[:-1]:
         descriptor, name = entry.split(b"\t", 1)
         mode, _, blob = descriptor.decode("ascii").split()
-        entries[name.decode("utf-8")] = (mode, blob)
+        entries[name.decode("utf-8", errors="surrogateescape")] = (mode, blob)
     return commit, select_scoped_files(entries, scope)
 
 
@@ -99,6 +100,12 @@ def review_materials(data):
         commit, entries = git_snapshot(cwd, revision, scope)
         source["revision"] = commit
         for name, (mode, blob) in entries.items():
+            try:
+                name.encode("utf-8")
+            except UnicodeEncodeError:
+                raw_name = name.encode("utf-8", errors="surrogateescape")
+                source["omitted_paths"].append(repr(raw_name))
+                continue
             if mode in ("100644", "100755"):
                 content = git_bytes(cwd, "cat-file", "blob", blob)
                 try:
@@ -164,14 +171,38 @@ def review_answer(prompt):
     return answer
 
 
-def review(data):
+def review_contract(contract, lenses, physical_boundaries=False):
+    if not lenses and not physical_boundaries:
+        return contract
+
+    heading = b"## Reach a conclusion"
+    opening, separator, closing = contract.partition(heading)
+    if not separator:
+        raise ValueError("Review contract is missing its conclusion section")
+    sections = [opening.rstrip()]
+    if physical_boundaries:
+        sections.append((CONTRACT.parent / "physical-boundaries.md").read_bytes().strip())
+    if lenses:
+        available = {path.stem: path for path in (CONTRACT.parent / "lenses").glob("*.md")}
+        sections.append(b"## Selected review methods")
+        for name in lenses:
+            if name not in available:
+                raise ValueError(f"Unknown review lens: {name}")
+            sections.append(available[name].read_bytes().strip())
+    sections.append(heading + closing)
+    return b"\n\n".join(sections)
+
+
+def review(data, lenses=(), *, physical_boundaries=False):
     if not isinstance(data, dict) or data.keys() != {"request", "materials"}:
         raise ValueError("Expected exactly request and materials")
     request = data["request"]
     if not isinstance(request, str) or not request.strip():
         raise ValueError("The original request is required")
     materials, source = review_materials(data["materials"])
-    contract = CONTRACT.read_bytes()
+    lenses = tuple(dict.fromkeys(lenses))
+    base_contract = CONTRACT.read_bytes()
+    contract = review_contract(base_contract, lenses, physical_boundaries)
     prompt = (
         "你就是本次的獨立審查者。請直接回傳結論。\n"
         "以下是審查契約，接續的 JSON 含原始請求及本次固定材料。"
@@ -180,15 +211,45 @@ def review(data):
         + "\n\n"
         + json.dumps({"request": request, "materials": materials}, ensure_ascii=False)
     )
+    source["base_contract_sha256"] = hashlib.sha256(base_contract).hexdigest()
     source["contract_sha256"] = hashlib.sha256(contract).hexdigest()
+    if lenses:
+        source["lenses"] = list(lenses)
+    if physical_boundaries:
+        source["physical_boundaries"] = True
     return {"status": "completed", "snapshot": source, "answer": review_answer(prompt)}
 
 
 def main():
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lens", action="append", default=[], metavar="NAME",
+                        help="Include a review method by name. Repeat to combine methods.")
+    parser.add_argument("--physical-boundaries", action="store_true",
+                        help="Apply physical-boundary criteria to a trade-off.")
+    parser.add_argument("--timeout-seconds", type=float, help="Windows review deadline (default: 300).")
+    parser.add_argument("--windows-worker", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
     try:
+        if os.name == "nt" and not args.windows_worker:
+            from windows_review import ReviewStopped, run_worker
+
+            timeout = 300 if args.timeout_seconds is None else args.timeout_seconds
+            if timeout <= 0 or not math.isfinite(timeout):
+                raise ValueError("The Windows review deadline must be positive and finite.")
+            try:
+                worker = run_worker(Path(__file__).resolve(), sys.argv[1:], timeout)
+            except ReviewStopped as error:
+                print(json.dumps({"status": "blocked", "code": error.code, "reason": str(error)}))
+                return 1
+            if not worker.stdout:
+                detail = worker.stderr.decode("utf-8", errors="replace").strip()
+                raise ValueError(f"The Windows review worker exited without a result. {detail}".strip())
+            sys.stdout.buffer.write(worker.stdout)
+            return worker.returncode
+        if os.name != "nt" and args.timeout_seconds is not None:
+            raise ValueError("The timeout is a Windows review option.")
         data = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
-        result = review(data)
+        result = review(data, args.lens, physical_boundaries=args.physical_boundaries)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(json.dumps({"status": "blocked", "reason": str(error)}))
         return 1

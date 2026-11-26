@@ -54,11 +54,72 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(command[command.index("--sandbox") + 1], "read-only")
             self.assertEqual(command[-1], "-")
             prompt = call.kwargs["input"].decode("utf-8")
-            self.assertIn(runner.CONTRACT.read_text(encoding="utf-8"), prompt)
+            self.assertIn(runner.CONTRACT.read_bytes().decode("utf-8"), prompt)
             materials = json.loads(prompt.splitlines()[-1])["materials"]
             self.assertEqual(materials["files"], {"src/input.txt": "Initial content"})
             self.assertEqual(materials["scope"], ["src"])
         self.assertEqual(execute.call_count, 2)
+
+    def test_selected_methods_are_inserted_in_order_without_changing_materials(self):
+        lenses = ("leslie-lamport", "jeff-dean", "leslie-lamport")
+        with patch.object(runner, "review_answer", return_value="checked") as execute:
+            first = runner.review(self.data)
+            focused = runner.review(self.data, lenses)
+
+        broad, selected = (call.args[0] for call in execute.call_args_list)
+        self.assertEqual(broad.splitlines()[-1], selected.splitlines()[-1])
+        self.assertNotIn("### Leslie Lamport", broad)
+        self.assertNotIn("### Martin Fowler", selected)
+        self.assertEqual(selected.count("### Leslie Lamport"), 1)
+        self.assertLess(selected.index("## Verify the evidence"), selected.index("### Leslie Lamport"))
+        self.assertLess(selected.index("### Leslie Lamport"), selected.index("### Jeff Dean"))
+        self.assertLess(selected.index("### Jeff Dean"), selected.index("## Reach a conclusion"))
+        self.assertEqual(first["snapshot"]["materials_sha256"], focused["snapshot"]["materials_sha256"])
+        self.assertEqual(first["snapshot"]["base_contract_sha256"], focused["snapshot"]["base_contract_sha256"])
+        self.assertNotEqual(first["snapshot"]["contract_sha256"], focused["snapshot"]["contract_sha256"])
+        self.assertEqual(focused["snapshot"]["lenses"], ["leslie-lamport", "jeff-dean"])
+
+    def test_changed_common_contract_is_visible_with_the_same_materials_and_lens(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp) / "review.md"
+            methods = base.parent / "lenses"
+            methods.mkdir()
+            (methods / "example.md").write_bytes(b"### Example method\n")
+            with patch.object(runner, "CONTRACT", base), patch.object(runner, "review_answer", return_value="checked"):
+                base.write_bytes(b"# Common A\n\n## Reach a conclusion\n")
+                first = runner.review(self.data, ("example",))["snapshot"]
+                base.write_bytes(b"# Common B\n\n## Reach a conclusion\n")
+                later = runner.review(self.data, ("example",))["snapshot"]
+        self.assertEqual(first["materials_sha256"], later["materials_sha256"])
+        self.assertNotEqual(first["base_contract_sha256"], later["base_contract_sha256"])
+        self.assertNotEqual(first["contract_sha256"], later["contract_sha256"])
+
+    def test_unknown_method_fails_before_launching_reviewer(self):
+        with patch.object(runner, "review_answer") as execute:
+            with self.assertRaisesRegex(ValueError, "Unknown review lens"):
+                runner.review(self.data, ("../review",))
+            execute.assert_not_called()
+
+    def test_physical_trade_off_criteria_precede_methods_only_when_selected(self):
+        label = "## Trade-offs at a physical boundary"
+        lenses = ("leslie-lamport",)
+        with patch.object(runner, "review_answer", return_value="checked") as execute:
+            ordinary = runner.review(self.data, lenses)
+            trade_off = runner.review(self.data, lenses, physical_boundaries=True)
+            trade_off_only = runner.review(self.data, physical_boundaries=True)
+
+        ordinary_prompt, combined_prompt, criteria_prompt = (call.args[0] for call in execute.call_args_list)
+        self.assertNotIn(label, ordinary_prompt)
+        self.assertLess(combined_prompt.index("## Verify the evidence"), combined_prompt.index(label))
+        self.assertLess(combined_prompt.index(label), combined_prompt.index("### Leslie Lamport"))
+        self.assertLess(combined_prompt.index("### Leslie Lamport"), combined_prompt.index("## Reach a conclusion"))
+        self.assertIn(label, criteria_prompt)
+        self.assertNotIn("## Selected review methods", criteria_prompt)
+        self.assertEqual(ordinary["snapshot"]["materials_sha256"], trade_off["snapshot"]["materials_sha256"])
+        self.assertNotEqual(ordinary["snapshot"]["contract_sha256"], trade_off["snapshot"]["contract_sha256"])
+        self.assertNotIn("physical_boundaries", ordinary["snapshot"])
+        self.assertTrue(trade_off["snapshot"]["physical_boundaries"])
+        self.assertTrue(trade_off_only["snapshot"]["physical_boundaries"])
 
     def test_git_input_pins_commit_and_reports_non_text_paths(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -104,6 +165,31 @@ class ReviewTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Expected exactly request and materials"):
                 runner.review({**self.data, "scope": ["."]})
             execute.assert_not_called()
+
+    def test_git_snapshot_omits_non_utf8_path_without_discarding_other_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            def git(*args, data=None):
+                return subprocess.run(["git", "-C", temp, *args], input=data,
+                                      capture_output=True, check=True).stdout.strip()
+
+            git("init", "--bare")
+            blob = git("hash-object", "-w", "--stdin", data=b"readable source")
+            entry = b"100644 blob " + blob + b"\t"
+            directory = git("mktree", "-z", data=entry + b"ok.txt\0" + entry + b"odd-\xff.txt\0")
+            tree = git("mktree", "-z", data=b"040000 tree " + directory + b"\tsrc\0" + entry + b"other.txt\0")
+            rev = git("-c", "user.name=arc9", "-c", "user.email=arc9@example.invalid", "-c",
+                      "commit.gpgsign=false", "commit-tree", tree.decode(), "-m", "fixture").decode()
+            data = {"text": "", "original_cwd": temp, "revision": rev}
+
+            for scope, names, omitted in (
+                (["."], {"src/ok.txt", "other.txt"}, [r"b'src/odd-\xff.txt'"]),
+                (["src"], {"src/ok.txt"}, [r"b'src/odd-\xff.txt'"]),
+                (["other.txt"], {"other.txt"}, []),
+            ):
+                with self.subTest(scope=scope):
+                    materials, snapshot = runner.review_materials({**data, "scope": scope})
+                    self.assertEqual(materials["files"], dict.fromkeys(names, "readable source"))
+                    self.assertEqual(snapshot["omitted_paths"], omitted)
 
     def test_missing_scope_fails_before_launching_reviewer(self):
         with patch.object(runner, "review_answer") as execute:
