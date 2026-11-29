@@ -21,6 +21,15 @@ Each review sends one question and a fixed set of materials to a separate, read-
 | Twenty jobs arrive per second while two finish, with a maximum wait of 30 seconds. | Acknowledge only jobs the service can reliably accept, and poll the original job ID. Verify rejection at capacity, the wait limit, and end-to-end response time. |
 | The requirements allow resubmissions to overwrite data and require 1–500 rows per CSV file. | Accept the defined overwrite policy. Verify the row limits and whether two concurrent imports near the 2 MiB file limit meet the performance requirements. |
 
+## Why a reproduction can still lead to the wrong finding
+
+A project’s unwritten assumptions often live in how its components work together. A test can reproduce a failure while leaving out something the real system guarantees, or asking a component to support a use its callers never make.
+
+- **Apache Felix #606.** The review reported a service leak after a late `ADDED` event. Its test used a stand-in that sent `ADDED` and omitted the matching `REMOVED`. The author tested with the real service tracker and verified that the service was released even when `ADDED` arrived late. The stand-in had left out the very event responsible for cleanup. [Author’s verification](https://github.com/apache/felix-dev/pull/606#issuecomment-7222478477)
+- **Xray-core #7511.** Two readers each read one byte from the same buffered prefix, `AB`. In 5 of 20 runs they got `AA`. The author pointed out that the core does not read the connection concurrently. A follow-up traced the ordinary and multiplexed connection paths and found no such pair of readers. The duplicate byte was real. Whether a user could encounter it remained unconfirmed. [Original test](https://github.com/XTLS/Xray-core/pull/7511#issuecomment-7239150772) · [Author’s reply](https://github.com/XTLS/Xray-core/pull/7511#issuecomment-7241870795)
+
+When weighing an arc-9 finding, ask which assumption connects the test to a supported use of the project. In Felix, that meant checking which events the tracker delivers. In Xray-core, it meant finding a caller that actually shares the connection between readers.
+
 ## Install and use arc9
 
 Use a Codex environment that can run terminal commands, Python 3.10 or later, and a signed-in Codex CLI. On Windows, complete Codex sandbox setup first.
