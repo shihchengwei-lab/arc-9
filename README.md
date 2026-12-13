@@ -32,7 +32,9 @@ When weighing an arc-9 finding, ask which assumption connects the test to a supp
 
 ## Install and use arc9
 
-Use a Codex environment that can run terminal commands, Python 3.10 or later, and a signed-in Codex CLI. On Windows, complete Codex sandbox setup first.
+Use a Codex environment that can run terminal commands, Python 3.10 or later, and a signed-in Codex CLI. Python 3.10 needs `tomli` to read an existing Codex configuration. On Windows, complete Codex sandbox setup first.
+
+Each review uses the top-level `model` in your global Codex configuration with high reasoning effort. If the file or model setting is absent, the CLI selects its default model. Changing the model only in a conversation does not change the reviewer.
 
 1. Get a local copy of this repository and copy the entire [skills/arc9](skills/arc9) folder into Codex’s skills directory. The default Windows location is `C:\Users\<username>\.codex\skills\`. If you set a different Codex data directory with `CODEX_HOME`, use its `skills` subdirectory.
 2. On the next turn, invoke arc9 in the current task discussion:

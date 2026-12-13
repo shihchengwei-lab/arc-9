@@ -25,6 +25,17 @@ def events(answer, completed=True):
 
 class ReviewTests(unittest.TestCase):
     def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.config = Path(directory.name) / "config.toml"
+        # Restoring os.environ in place drops empty Git config values on Windows.
+        environment = patch.object(os, "environ", {
+            **os.environ,
+            "CODEX_HOME": directory.name,
+            "CODEX_APP_RUNTIME_CLI_PATH": "test-codex",
+        })
+        environment.start()
+        self.addCleanup(environment.stop)
         self.data = {
             "request": "可否交付？",
             "materials": {
@@ -37,9 +48,50 @@ class ReviewTests(unittest.TestCase):
             },
         }
 
+    def test_only_global_model_is_inherited_and_read_for_each_review(self):
+        with patch.object(runner.subprocess, "run", return_value=events("ok")) as execute:
+            for model in ("first-model", "second-model"):
+                self.config.write_text(
+                    f'model = "{model}"\nmodel_reasoning_effort = "low"\n'
+                    'service_tier = "priority"\n[other]\nmodel = "nested"\n',
+                    encoding="utf-8-sig",
+                )
+                runner.review(self.data)
+                command = execute.call_args.args[0]
+                self.assertEqual(command[command.index("--model") + 1], model)
+                self.assertIn("--ignore-user-config", command)
+                self.assertIn('model_reasoning_effort="high"', command)
+                self.assertIn('service_tier="default"', command)
+
+    def test_missing_file_or_top_level_model_uses_cli_default(self):
+        with patch.object(runner.subprocess, "run", return_value=events("ok")) as execute:
+            runner.review(self.data)
+            self.config.write_text('[other]\nmodel = "nested"', encoding="utf-8")
+            runner.review(self.data)
+        for call in execute.call_args_list:
+            self.assertNotIn("--model", call.args[0])
+            self.assertIn('model_reasoning_effort="high"', call.args[0])
+
+    def test_invalid_configuration_blocks_launch(self):
+        with patch.object(runner.subprocess, "run") as execute:
+            for value in ('"unfinished', '""', '"  "', 'false', '"--help"'):
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "config.toml"):
+                    self.config.write_text("model = " + value, encoding="utf-8")
+                    runner.review(self.data)
+            execute.assert_not_called()
+
+    def test_failed_review_never_switches_models(self):
+        self.config.write_text('model = "chosen"', encoding="utf-8")
+        for reason in ("model unavailable", "flagged for possible cybersecurity risk"):
+            failure = {"type": "turn.failed", "error": {"message": reason}}
+            result = subprocess.CompletedProcess([], 1, json.dumps(failure).encode(), b"")
+            with patch.object(runner.subprocess, "run", return_value=result) as execute:
+                with self.assertRaisesRegex(ValueError, reason):
+                    runner.review(self.data)
+                execute.assert_called_once()
+
     def test_one_shot_reviews_share_only_material_and_contract_version(self):
         with (
-            patch.dict(os.environ, {"CODEX_APP_RUNTIME_CLI_PATH": "test-codex"}),
             patch.object(runner.subprocess, "run", side_effect=[events("初審"), events("補查")]) as execute,
         ):
             first = runner.review(self.data)
@@ -205,7 +257,6 @@ class ReviewTests(unittest.TestCase):
 
     def test_partial_answer_is_not_delivered(self):
         with (
-            patch.dict(os.environ, {"CODEX_APP_RUNTIME_CLI_PATH": "test-codex"}),
             patch.object(runner.subprocess, "run", return_value=events("partial", completed=False)),
             self.assertRaisesRegex(ValueError, "No completed review answer"),
         ):

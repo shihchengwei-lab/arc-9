@@ -131,18 +131,49 @@ def review_materials(data):
     return materials, {**source, "materials_sha256": fingerprint}
 
 
+def configured_model(config_path):
+    try:
+        contents = config_path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return None
+
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        try:
+            import tomli as tomllib
+        except ImportError as error:
+            raise ValueError("Reading config.toml on Python 3.10 requires tomli.") from error
+
+    try:
+        model = tomllib.loads(contents).get("model")
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"Invalid Codex configuration at {config_path}: {error}") from error
+    if model is not None and (
+        not isinstance(model, str) or not model or model.startswith("-")
+        or any(char.isspace() for char in model)
+    ):
+        raise ValueError(f"Invalid model in {config_path}: expected a model identifier.")
+    return model
+
+
 def review_answer(prompt):
     env = os.environ.copy()
     executable = env.get("CODEX_APP_RUNTIME_CLI_PATH") or shutil.which("codex")
     if not executable:
         raise ValueError("Codex CLI was not found")
+    config_dir = Path(env["CODEX_HOME"]) if env.get("CODEX_HOME") else Path.home() / ".codex"
+    model = configured_model(config_dir / "config.toml")
     command = [
         executable, "exec", "--ephemeral", "--sandbox", "read-only",
+        "-c", 'model_reasoning_effort="high"', "-c", 'service_tier="default"',
         "--ignore-user-config", "--ignore-rules", "--disable", "apps",
         "--disable", "plugins", "--disable", "hooks", "--disable", "memories",
         "-c", "approval_policy=never", "-c", "project_doc_max_bytes=0",
         "-c", "web_search=disabled", "--skip-git-repo-check", "--json",
     ]
+    if model is not None:
+        command += ["--model", model]
     if os.name == "nt":
         env.pop("CODEX_WINDOWS_REGISTERED_CORE", None)
         env.pop("CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY", None)

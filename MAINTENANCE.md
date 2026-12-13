@@ -8,6 +8,8 @@
 
 [審查腳本](skills/arc9/scripts/run_review.py) 將固定材料及審查契約交給單次 Codex CLI 執行。每次 JSON 輸入包含問題與完整材料，回傳一則結果。呼叫端依[技能的選源規則](skills/arc9/SKILL.md#input)一次固定整個範圍，再為補查原樣重用材料。呼叫端可依[查核方法索引](skills/arc9/references/lenses.md)用 `--lens NAME` 選取方法，重複指定即可組合。結果分別記錄材料、共用契約與組合後契約的雜湊。
 
+每次審查只從 `$CODEX_HOME/config.toml`（預設為 `~/.codex/config.toml`）讀取頂層 `model`，透過 `--model` 交給 CLI。缺少檔案或欄位時由 CLI 選擇預設模型。保留 `--ignore-user-config`，推理強度固定為 `high`，服務層級固定為 `default`。設定無效或審查失敗時回報阻礙，不自動切換模型。修改後先測試專案版，再同步安裝目錄並比對檔案。
+
 在 Windows，啟動器用 Windows Job Object 管理審查程序樹，啟動器逾時或退出時可回收程序。Codex CLI 負責唯讀沙箱，其他平台由執行環境負責期限與程序收尾。
 
 送審前若已看出承諾受同一物理限制牽制，首輪就加上 `--physical-boundaries`。若首輪才發現衝突，補查開始時載入。腳本把[取捨判準](skills/arc9/references/physical-boundaries.md)放在選定的查核方法之前，讓審查先定比較情境和需要的證據。
