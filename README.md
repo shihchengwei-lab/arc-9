@@ -8,7 +8,9 @@ arc-9 (Architecture Review Core 9) is a read-only architecture review skill for 
 
 Can an old CSV import overwrite a correction when it retries? Can an accepted job start within the promised time? arc-9 traces data, permissions, and the order of operations to find where a design can fail. It also checks which scenarios the available evidence actually covers.
 
-Each review sends one question and a fixed set of materials to a separate, read-only Codex CLI session. When a change affects release inputs, the first review checks how they reach the step that uses them. If the same materials can resolve a fact that would change a finding or the verdict, arc-9 starts one independent follow-up. The answer gives a verdict, its basis, and any changes or checks needed. [See the review rules](skills/arc9/references/review.md)
+Each review sends one question and a fixed set of materials to a separate, read-only Codex CLI session. When a change affects release inputs, the first review checks how they reach the step that uses them. If the same materials can resolve a fact that would change the assessment, arc-9 can run one independent follow-up.
+
+The [reviewer](skills/arc9/references/review.md) recommends a course of action and identifies the supporting evidence and open questions. The [primary model](skills/arc9/references/output.md) checks each finding, weighs the remaining risks and decides what to change and whether to deliver within the authority you grant.
 
 ## Architecture review examples: CSV imports, tenant isolation, and overload
 
@@ -51,7 +53,7 @@ See the [maintenance instructions](MAINTENANCE.md) for tests and release instruc
 
 ## 繁中快速入口
 
-`$arc9` 是 Codex 的唯讀軟體架構審查技能。想知道目前方案能否交付，或還需要改什麼、查證什麼，可以直接用繁體中文提問。
+`$arc9` 是 Codex 的唯讀軟體架構審查技能。想知道目前方案能否交付，或還需要改什麼、查證什麼，可以直接用繁體中文提問。審查者提出建議與證據，主模型逐項核實，在你授權的範圍內決定如何處理及能否交付。
 
 [安裝與使用](#install-and-use-arc9) · [繁中 CSV 匯入案例與完整回答](examples/csv-import/README.md)
 

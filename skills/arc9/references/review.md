@@ -14,7 +14,7 @@ Trace the actual operation from its entry point to the result the caller observe
 
 ## Reach a conclusion
 
-Answer the original question directly. Derive the delivery decision from the necessary conditions for each proposal. If any condition is unmet, the proposal is not ready to ship. Judge it ready only when the applicable scope is clear and there is evidence that every condition is met or does not apply. In all other cases, readiness remains unconfirmed.
+Answer the original question directly. When assessing readiness, give the primary model a recommendation based on the necessary conditions for each proposal. If any condition is unmet, the proposal is not ready to ship. Judge it ready only when the applicable scope is clear and there is evidence that every condition is met or does not apply. In all other cases, readiness remains unconfirmed.
 
 A failure can block delivery when evidence ties it to an applicable requirement and a reachable trigger. If reachability remains unclear, identify the missing evidence and leave the dependent judgment unconfirmed.
 

@@ -8,7 +8,7 @@ license: MIT
 
 ## Input
 
-Identify the review question, subject, and scope from the user's request. Resolve the [review script](scripts/run_review.py) and [editing contract](references/output.md) relative to this file, then load the editing contract.
+Identify the review question, subject, and scope from the user's request. Resolve the [review script](scripts/run_review.py) and [output contract](references/output.md) relative to this file, then load the output contract.
 
 Send one UTF-8 JSON object to the standard input of `python <absolute-script-path>`, then close standard input. The reviewer uses the Codex CLI read-only sandbox.
 
@@ -43,4 +43,4 @@ Before combining answers, compare `materials_sha256` and `base_contract_sha256`.
 
 ### Final answer
 
-Apply the editing contract to the completed answers and use `snapshot` to identify the materials the result covers. If a follow-up fails to complete, retain the completed first answer and report the unresolved check.
+Apply the output contract to evaluate the completed answers independently and use `snapshot` to identify the materials the result covers. If a follow-up fails to complete, retain the completed first answer and report the unresolved check.

@@ -2,7 +2,9 @@
 
 The reviewer hands off one answer with a conclusion to the original question, the evidence that determines it, and any proposed changes or missing evidence that affect the decision. Include records that need separate inspection.
 
-The primary model edits that answer for the reader, following William Zinsser's approach to writing.
+The primary model independently checks each finding against the task requirements and available evidence. Within the user's authorization, it decides which changes to accept, defer or decline and whether to deliver, accounting for remaining risks. Explain any disagreement that affects the decision.
+
+Edit the answer for the reader, following William Zinsser's approach to writing.
 
 - When a physical trade-off determines the recommendation, preserve the decisive comparison from the review matrix, including which conditions and evidence support it.
 - Before delivering, compare the draft item by item with the supported findings from the first answer. Preserve each trigger and consequence in the main text or an accessible appendix, or explain the evidence that changes the finding.

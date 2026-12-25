@@ -4,7 +4,7 @@
 
 ## 技能來源
 
-[skills/arc9](skills/arc9) 是維護與安裝使用的同一個目錄。[SKILL.md](skills/arc9/SKILL.md) 定義呼叫方式，[審查契約](skills/arc9/references/review.md) 定義查證與判斷，[輸出契約](skills/arc9/references/output.md) 定義編輯方式。[agents/openai.yaml](skills/arc9/agents/openai.yaml) 設定由使用者手動呼叫 `$arc9`。
+[skills/arc9](skills/arc9) 是維護與安裝使用的同一個目錄。[SKILL.md](skills/arc9/SKILL.md) 定義呼叫方式，[審查契約](skills/arc9/references/review.md) 規範審查者如何查證並提出建議，[輸出契約](skills/arc9/references/output.md) 規範主模型如何獨立核實、在授權內決定取捨與交付，並向讀者說明。[agents/openai.yaml](skills/arc9/agents/openai.yaml) 設定由使用者手動呼叫 `$arc9`。
 
 [審查腳本](skills/arc9/scripts/run_review.py) 將固定材料及審查契約交給單次 Codex CLI 執行。每次 JSON 輸入包含問題與完整材料，回傳一則結果。呼叫端依[技能的選源規則](skills/arc9/SKILL.md#input)一次固定整個範圍，再為補查原樣重用材料。呼叫端可依[查核方法索引](skills/arc9/references/lenses.md)用 `--lens NAME` 選取方法，重複指定即可組合。結果分別記錄材料、共用契約與組合後契約的雜湊。
 
